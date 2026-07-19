@@ -153,7 +153,6 @@ async def recent_score(ctx, username: str = None):
     credit_plays = credit_plays[:3]
 
     embeds = []
-    files_to_send = []
     
     for play in credit_plays:
         music_id = play.get('musicId')
@@ -221,17 +220,13 @@ async def recent_score(ctx, username: str = None):
         chart_type_url = "https://mimixd.app/images/render/pic/music_dx.png" if int(music_id) >= 10000 else "https://mimixd.app/images/render/pic/music_standard.png"
         embed.set_footer(text=f"Rating: {play_rating} • {formatted_date}", icon_url=chart_type_url)
         
-        cover_art = await get_cover_art(music_id)
-        if cover_art.startswith("http"):
-            embed.set_thumbnail(url=cover_art)
-        else:
-            file = discord.File(cover_art, filename=f"cover_{music_id}.png")
-            embed.set_thumbnail(url=f"attachment://cover_{music_id}.png")
-            files_to_send.append(file)
+        cover_filename = f"00{str(music_id).zfill(6)[2:]}.png"
+        cover_url = f"https://aquadx.net/d/mai2/music/{cover_filename}"
+        embed.set_thumbnail(url=cover_url)
             
         embeds.append(embed)
 
-    await msg.edit(content=f"**{summary.get('name', username)}** recent maimai credit:", embeds=embeds, attachments=files_to_send)
+    await msg.edit(content=f"**{summary.get('name', username)}** recent maimai credit:", embeds=embeds)
 
 @bot.hybrid_command(name='rs')
 @app_commands.allowed_installs(guilds=True, users=True)
