@@ -1,21 +1,19 @@
 import asyncio
 import aiohttp
 import os
-import json
 import logging
-from urllib.parse import urlparse
-from config import AQUADX_URL
+
+from api import AquaDXAPI
 
 logging.basicConfig(level=logging.INFO)
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CACHE_DIR = os.path.join(BASE_DIR, "assets", "covers")
 os.makedirs(CACHE_DIR, exist_ok=True)
+api = AquaDXAPI()
 
 async def download_all():
     # Load music meta
-    parsed = urlparse(AQUADX_URL)
-    base_domain = f"{parsed.scheme}://{parsed.netloc}"
-    url = f"{base_domain}/d/mai2/00/all-music.json"
+    url = api.music_meta_url()
     
     logging.info(f"Fetching metadata from {url}")
     async with aiohttp.ClientSession() as session:
@@ -34,10 +32,9 @@ async def download_all():
     
     async with aiohttp.ClientSession() as session:
         for music_id in music_meta.keys():
-            padded_id = f"00{str(music_id).zfill(6)[2:]}"
-            filename = f"{padded_id}.png"
+            filename = api.cover_filename(music_id)
             filepath = os.path.join(CACHE_DIR, filename)
-            img_url = f"https://aquadx.net/d/mai2/music/{filename}"
+            img_url = api.cover_url(music_id)
             
             if os.path.exists(filepath):
                 skipped += 1

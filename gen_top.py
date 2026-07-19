@@ -1,9 +1,9 @@
 import io
 import aiohttp
+import logging
 from PIL import Image, ImageDraw, ImageFont
 import os
 from datetime import datetime
-from urllib.parse import urlparse
 from scoring import get_multiplier, calculate_dx_rating
 
 # --- Configuration ---
@@ -176,11 +176,7 @@ async def draw_score_card(base_img, score_data, x, y, api, score_details=None):
 
     # --- Body Content ---
     # Cover Art (Left)
-    # Use logic from main.py/scoring.ts: 00 + last 4 digits of padded ID
-    # And use base domain (remove /aqua if present)
-    parsed = urlparse(api.base_url)
-    base_domain = f"{parsed.scheme}://{parsed.netloc}"
-    cover_url = f"{base_domain}/d/mai2/music/00{str(music_id).zfill(6)[2:]}.png"
+    cover_url = api.cover_url(music_id)
 
     cover_img = await get_image_from_url(cover_url)
     if cover_img:
@@ -283,9 +279,9 @@ async def generate_top_image(username, summary, best35, best15, api, user_rating
     pfp_filename = aqua_user.get('profilePicture')
     
     if pfp_filename:
-        pfp_url = f"{api.base_url}/uploads/net/portrait/{pfp_filename}"
+        pfp_url = api.profile_picture_url(pfp_filename)
     else:
-        pfp_url = "https://aquadx.net/assets/imgs/no_profile.png"
+        pfp_url = api.default_profile_picture_url()
 
     pfp_img = await get_image_from_url(pfp_url)
     if pfp_img:

@@ -1,20 +1,42 @@
 import aiohttp
 import logging
-from urllib.parse import urlparse
-from config import AQUADX_URL
+from typing import Optional
+from urllib.parse import quote
+
+from config import SERVER_CONFIG, ServerConfig
 
 class AquaDXAPI:
-    def __init__(self):
-        self.base_url = AQUADX_URL
+    """Client for the API shared by AquaDX and Munet."""
+
+    def __init__(self, server_config: Optional[ServerConfig] = None):
+        self.server_config = server_config or SERVER_CONFIG
+        # Kept for callers that used this attribute before provider support.
+        self.base_url = self.server_config.api_url
         self.music_meta = {}
+
+    @staticmethod
+    def cover_filename(music_id: int) -> str:
+        return f"00{str(music_id).zfill(6)[2:]}.png"
+
+    def music_meta_url(self) -> str:
+        return f"{self.server_config.data_url}/mai2/00/all-music.json"
+
+    def cover_url(self, music_id: int) -> str:
+        return f"{self.server_config.data_url}/mai2/music/{self.cover_filename(music_id)}"
+
+    def profile_url(self, username: str) -> str:
+        return f"{self.server_config.web_url}/u/{quote(username, safe='')}/mai2"
+
+    def profile_picture_url(self, filename: str) -> str:
+        filename = quote(filename, safe="")
+        return f"{self.server_config.api_url}/uploads/net/portrait/{filename}"
+
+    def default_profile_picture_url(self) -> str:
+        return f"{self.server_config.web_url}/assets/imgs/no_profile.png"
 
     async def load_music_meta(self):
         """Loads the music metadata from the server."""
-        # Extract the base domain (scheme + netloc) safely
-        parsed = urlparse(self.base_url)
-        base_domain = f"{parsed.scheme}://{parsed.netloc}"
-        
-        url = f"{base_domain}/d/mai2/00/all-music.json"
+        url = self.music_meta_url()
         logging.info(f"Loading music meta from: {url}")
 
         async with aiohttp.ClientSession() as session:

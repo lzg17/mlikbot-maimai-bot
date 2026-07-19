@@ -4,8 +4,7 @@ from discord import app_commands
 import logging
 import json
 import os
-from urllib.parse import urlparse
-from config import DISCORD_TOKEN, AQUADX_URL
+from config import DISCORD_TOKEN
 from api import AquaDXAPI
 from datetime import datetime
 from scoring import calculate_dx_rating, get_multiplier, get_difficulty_color, RANK_EMOJIS, COMBO_EMOJIS
@@ -79,10 +78,9 @@ async def refresh_music_meta():
 
 async def get_cover_art(music_id):
     """Returns local filepath to cache cover art, or a fallback URL."""
-    padded_id = f"00{str(music_id).zfill(6)[2:]}"
-    filename = f"{padded_id}.png"
+    filename = api.cover_filename(music_id)
     filepath = os.path.join(CACHE_DIR, filename)
-    url = f"https://aquadx.net/d/mai2/music/{filename}"
+    url = api.cover_url(music_id)
 
     if os.path.exists(filepath):
         return filepath
@@ -220,9 +218,7 @@ async def recent_score(ctx, username: str = None):
         chart_type_url = "https://mimixd.app/images/render/pic/music_dx.png" if int(music_id) >= 10000 else "https://mimixd.app/images/render/pic/music_standard.png"
         embed.set_footer(text=f"Rating: {play_rating} • {formatted_date}", icon_url=chart_type_url)
         
-        cover_filename = f"00{str(music_id).zfill(6)[2:]}.png"
-        cover_url = f"https://aquadx.net/d/mai2/music/{cover_filename}"
-        embed.set_thumbnail(url=cover_url)
+        embed.set_thumbnail(url=api.cover_url(music_id))
             
         embeds.append(embed)
 
@@ -368,10 +364,8 @@ async def profile(ctx, username: str = None):
     # Create Embed
     embed = discord.Embed(color=0x2b2d31) # Dark theme color
     
-    # Construct Profile URL
-    parsed = urlparse(AQUADX_URL)
-    base_domain = f"{parsed.scheme}://{parsed.netloc}"
-    profile_url = f"{base_domain}/u/{username}/mai2"
+    # Construct a profile URL for the selected server provider.
+    profile_url = api.profile_url(username)
 
     # Set Author with Flag Icon if available
     author_kwargs = {
@@ -383,14 +377,10 @@ async def profile(ctx, username: str = None):
         author_kwargs["icon_url"] = flag_url
     embed.set_author(**author_kwargs)
     
-    # Construct PFP URL
-    # AQUADX_URL is like https://aquadx.net/aqua
-    base_url = AQUADX_URL.rstrip('/')
-    
     if profile_picture:
-        pfp_url = f"{base_url}/uploads/net/portrait/{profile_picture}"
+        pfp_url = api.profile_picture_url(profile_picture)
     else:
-        pfp_url = "https://aquadx.net/assets/imgs/no_profile.png"
+        pfp_url = api.default_profile_picture_url()
         
     embed.set_thumbnail(url=pfp_url)
     
