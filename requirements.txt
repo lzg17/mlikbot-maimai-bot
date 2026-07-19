@@ -2,3 +2,4 @@ discord.py>=2.4.0
 aiohttp
 python-dotenv
 Pillow>=10.0.0
+fdgghfghgfh
