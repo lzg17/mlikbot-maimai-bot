@@ -1,6 +1,8 @@
-import sys
+import os
 
-with open('/root/mlikbot/maimai-bot/main.py', 'r') as f:
+MAIN_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "main.py")
+
+with open(MAIN_PATH, "r", encoding="utf-8") as f:
     content = f.read()
 
 # Add tasks import to discord.ext
@@ -37,7 +39,7 @@ async def refresh_music_meta():
 
 if old_on_ready in content:
     content = content.replace(old_on_ready, new_on_ready)
-    with open('/root/mlikbot/maimai-bot/main.py', 'w') as f:
+    with open(MAIN_PATH, "w", encoding="utf-8") as f:
         f.write(content)
     print("Added background task to main.py successfully")
 else:

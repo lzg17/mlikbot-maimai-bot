@@ -38,6 +38,10 @@ can serve them from different paths or hosts.
    python main.py
    ```
 
+   The bot reuses a bounded HTTP session and caches validated cover images locally.
+   Available recent-play and profile thumbnails are uploaded as message attachments,
+   avoiding dependence on Discord fetching the image host after the response is sent.
+
 ## URL overrides
 
 The built-in Munet preset uses `https://portal.mumur.net`. Custom deployments
@@ -60,3 +64,14 @@ cannot accidentally route Munet commands back to AquaDX.
 - `/rs [username]` is an alias for `/recent`.
 - `/top [username]` generates the best-50 image.
 - `/profile [username]` displays the profile summary.
+
+## Tests
+
+After installing the requirements, run the offline tests with:
+
+```sh
+python -m unittest discover -v
+```
+
+`test_parse.py` is a separate live metadata smoke test and makes an outbound
+request when run directly.

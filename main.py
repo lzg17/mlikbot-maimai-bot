@@ -4,18 +4,23 @@ from discord import app_commands
 import logging
 import json
 import os
+import tempfile
 from config import DISCORD_TOKEN
 from api import AquaDXAPI
 from datetime import datetime
-from scoring import calculate_dx_rating, get_multiplier, get_difficulty_color, RANK_EMOJIS, COMBO_EMOJIS
-from gen_top import generate_top_image
+from scoring import (
+    calculate_average_accuracy,
+    calculate_dx_rating,
+    get_difficulty_color,
+    get_multiplier,
+    normalize_score_source,
+    RANK_EMOJIS,
+    COMBO_EMOJIS,
+)
+from gen_top import generate_top_image, get_cover_path, get_image_from_url
 import io
-import aiohttp
-import os
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-CACHE_DIR = os.path.join(BASE_DIR, "assets", "covers")
-os.makedirs(CACHE_DIR, exist_ok=True)
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -23,25 +28,55 @@ logging.basicConfig(level=logging.INFO)
 # Bot setup
 intents = discord.Intents.default()
 intents.message_content = True
-bot = commands.Bot(command_prefix='%', intents=intents)
-bot.remove_command("help")
 
 # API Wrapper instance
 api = AquaDXAPI()
 
+
+class MaimaiBot(commands.Bot):
+    async def setup_hook(self):
+        await api.start()
+
+    async def close(self):
+        try:
+            await api.close()
+        finally:
+            await super().close()
+
+
+bot = MaimaiBot(command_prefix='%', intents=intents)
+bot.remove_command("help")
+
 # Load users.json
-USERS_FILE = 'users.json'
+USERS_FILE = os.path.join(BASE_DIR, "users.json")
 users_db = {}
 
 def load_users():
     global users_db
     if os.path.exists(USERS_FILE):
-        with open(USERS_FILE, 'r') as f:
-            users_db = json.load(f)
+        with open(USERS_FILE, "r", encoding="utf-8") as f:
+            loaded_users = json.load(f)
+        if not isinstance(loaded_users, dict):
+            raise ValueError(f"{USERS_FILE} must contain a JSON object")
+        users_db = loaded_users
 
 def save_users():
-    with open(USERS_FILE, 'w') as f:
-        json.dump(users_db, f, indent=4)
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=BASE_DIR,
+            prefix=".users.",
+            suffix=".tmp",
+            delete=False,
+        ) as f:
+            temporary_path = f.name
+            json.dump(users_db, f, indent=4)
+        os.replace(temporary_path, USERS_FILE)
+    finally:
+        if temporary_path and os.path.exists(temporary_path):
+            os.unlink(temporary_path)
 
 load_users()
 
@@ -68,42 +103,11 @@ async def on_ready():
     except Exception as e:
         logging.error(f"Failed to sync commands: {e}")
 
-# 2. This is the definition of the loop itself.
-# `@tasks.loop(hours=1)` tells Discord.py to automatically execute this function every 60 minutes.
 @tasks.loop(hours=1)
 async def refresh_music_meta():
     """Refreshes the music metadata from AquaDX every hour."""
     logging.info("Auto-refreshing music metadata...")
     await api.load_music_meta()
-
-async def get_cover_art(music_id):
-    """Returns local filepath to cache cover art, or a fallback URL."""
-    filename = api.cover_filename(music_id)
-    filepath = os.path.join(CACHE_DIR, filename)
-    url = api.cover_url(music_id)
-
-    if os.path.exists(filepath):
-        return filepath
-
-    try:
-        async with aiohttp.ClientSession() as session:
-            async with session.get(url, timeout=10) as resp:
-                if resp.status == 200:
-                    data = await resp.read()
-                    with open(filepath, 'wb') as f:
-                        f.write(data)
-                    return filepath
-    except Exception as e:
-        logging.error(f"Failed to cache cover art {music_id}: {e}")
-
-    return url
-
-def get_flag_emoji(country_code):
-    if not country_code: return "🏳️"
-    try:
-        return "".join([chr(0x1F1E6 + ord(c) - ord('A')) for c in country_code.upper()])
-    except:
-        return "🏳️"
 
 @bot.hybrid_command(name='link')
 @app_commands.allowed_installs(guilds=True, users=True)
@@ -132,7 +136,7 @@ async def recent_score(ctx, username: str = None):
         await msg.edit(content=f"Could not fetch user summary for `{username}`.")
         return
 
-    recent_plays = summary.get('recent', [])
+    recent_plays = summary.get('recent') or []
     if not recent_plays:
         await msg.edit(content=f"No play history found for `{username}`.")
         return
@@ -151,10 +155,15 @@ async def recent_score(ctx, username: str = None):
     credit_plays = credit_plays[:3]
 
     embeds = []
+    cover_files = []
     
-    for play in credit_plays:
-        music_id = play.get('musicId')
-        achievement = play.get('achievement', 0) / 10000.0
+    for index, play in enumerate(credit_plays):
+        try:
+            music_id = int(play.get('musicId'))
+            achievement = float(play.get('achievement', 0)) / 10000.0
+        except (TypeError, ValueError):
+            logging.warning("Skipping malformed recent-play entry: %r", play)
+            continue
         _, rank = get_multiplier(achievement)
         
         # Calculate Max DX Score
@@ -173,7 +182,10 @@ async def recent_score(ctx, username: str = None):
         song_title = song_info.get('name', f'Unknown Song ({music_id})') if song_info else f'Unknown Song ({music_id})'
         
         # Difficulty Level
-        level_index = play.get('level')
+        try:
+            level_index = int(play.get('level'))
+        except (TypeError, ValueError):
+            level_index = -1
         level_labels = ["BASIC", "ADVANCED", "EXPERT", "MASTER", "Re:MASTER"]
         level_label = level_labels[level_index] if 0 <= level_index < len(level_labels) else "UNKNOWN"
         
@@ -182,20 +194,23 @@ async def recent_score(ctx, username: str = None):
         internal_lv_val = 0.0
         if song_info and 'notes' in song_info:
             notes = song_info['notes']
-            if level_index < len(notes):
+            if 0 <= level_index < len(notes):
                 val = notes[level_index].get('lv', '?')
                 internal_lv = f"{val}"
                 try:
                     internal_lv_val = float(val)
-                except:
+                except (TypeError, ValueError):
                     internal_lv_val = 0.0
 
-        track_no = play.get('trackNo')
-        play_date = play.get('userPlayDate', '')
+        try:
+            track_no = int(play.get('trackNo') or 0)
+        except (TypeError, ValueError):
+            track_no = 0
+        play_date = str(play.get('userPlayDate') or '')
         try:
             dt = datetime.strptime(play_date.split('.')[0], "%Y-%m-%d %H:%M:%S")
             formatted_date = dt.strftime("%m/%d/%Y %H:%M")
-        except:
+        except (TypeError, ValueError):
             formatted_date = play_date
 
         # Calculate Play Rating
@@ -218,11 +233,21 @@ async def recent_score(ctx, username: str = None):
         chart_type_url = "https://mimixd.app/images/render/pic/music_dx.png" if int(music_id) >= 10000 else "https://mimixd.app/images/render/pic/music_standard.png"
         embed.set_footer(text=f"Rating: {play_rating} • {formatted_date}", icon_url=chart_type_url)
         
-        embed.set_thumbnail(url=api.cover_url(music_id))
+        cover_path = await get_cover_path(music_id, api)
+        if cover_path:
+            filename = f"recent_cover_{index}.png"
+            cover_files.append(discord.File(cover_path, filename=filename))
+            embed.set_thumbnail(url=f"attachment://{filename}")
+        else:
+            embed.set_thumbnail(url=api.cover_url(music_id))
             
         embeds.append(embed)
 
-    await msg.edit(content=f"**{summary.get('name', username)}** recent maimai credit:", embeds=embeds)
+    await msg.edit(
+        content=f"**{summary.get('name', username)}** recent maimai credit:",
+        embeds=embeds,
+        attachments=cover_files,
+    )
 
 @bot.hybrid_command(name='rs')
 @app_commands.allowed_installs(guilds=True, users=True)
@@ -251,28 +276,9 @@ async def top_plays(ctx, username: str = None):
         await msg.edit(content=f"Could not fetch user summary for `{username}`.")
         return
 
-    rating_comp = summary.get('ratingComposition', {})
+    rating_comp = summary.get('ratingComposition') or {}
     best35_raw = rating_comp.get('best35', '')
     best15_raw = rating_comp.get('best15', '')
-
-    def normalize_score_source(score_source):
-        if not score_source:
-            return []
-
-        if isinstance(score_source, dict):
-            for key in ('musicList', 'best35', 'best15'):
-                nested = score_source.get(key)
-                if nested:
-                    return normalize_score_source(nested)
-            return []
-
-        if isinstance(score_source, str):
-            return [item.strip() for item in score_source.split(',') if item.strip()]
-
-        if isinstance(score_source, list):
-            return score_source
-
-        return []
 
     best35 = normalize_score_source(best35_raw)
     best15 = normalize_score_source(best15_raw)
@@ -324,21 +330,11 @@ async def profile(ctx, username: str = None):
     rating = summary.get('rating', 0)
     
     # Calculate Average Accuracy (Top 50)
-    rating_comp = summary.get('ratingComposition', {})
+    rating_comp = summary.get('ratingComposition') or {}
     b35 = rating_comp.get('best35')
     b15 = rating_comp.get('best15')
     
-    total_acc = 0.0
-    count = 0
-    
-    for item in b35 + b15:
-        if not item: continue
-        parts = item.split(':')
-        if len(parts) < 4: continue
-        total_acc += int(parts[3]) / 10000.0
-        count += 1
-        
-    avg_acc = (total_acc / count) if count > 0 else 0.0
+    avg_acc = calculate_average_accuracy(b35, b15)
     
     # Playcount & Hours
     plays = summary.get('plays', 0)
@@ -346,10 +342,9 @@ async def profile(ctx, username: str = None):
     hours = play_time_min // 60
     
     # Ranks
-    ranks_data = summary.get('ranks', [])
+    ranks_data = summary.get('ranks') or []
     ranks_map = {r['name']: r['count'] for r in ranks_data}
     
-    ranks_str = ""
     # Iterate in specific order
     rank_order = ['SSS+', 'SSS', 'SS+', 'SS', 'S+', 'S', 'AAA', 'AA', 'A', 'BBB', 'BB', 'B', 'C', 'D']
     ranks_parts = []
@@ -382,7 +377,14 @@ async def profile(ctx, username: str = None):
     else:
         pfp_url = api.default_profile_picture_url()
         
-    embed.set_thumbnail(url=pfp_url)
+    profile_image = await get_image_from_url(pfp_url, api)
+    profile_file = None
+    if profile_image:
+        image_buffer = io.BytesIO()
+        profile_image.save(image_buffer, format="PNG")
+        image_buffer.seek(0)
+        profile_file = discord.File(image_buffer, filename="profile_picture.png")
+        embed.set_thumbnail(url="attachment://profile_picture.png")
     
     description = f"▸ **Server Rank:** #{server_rank}\n"
     description += f"▸ **DX Score:** {dx_score:,}\n"
@@ -396,7 +398,10 @@ async def profile(ctx, username: str = None):
     embed.description = description
     embed.set_footer(text="stupid aquadx bot entirely built off copilot", icon_url="https://zxuu.s-ul.eu/j4LfMIdZ")
         
-    await ctx.send(embed=embed)
+    if profile_file:
+        await ctx.send(embed=embed, file=profile_file)
+    else:
+        await ctx.send(embed=embed)
 
 if __name__ == '__main__':
     if not DISCORD_TOKEN or DISCORD_TOKEN == 'your_token_here':

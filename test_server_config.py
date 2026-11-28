@@ -104,6 +104,16 @@ class ProviderUrlTests(unittest.TestCase):
             "https://portal.mumur.net/uploads/net/portrait/portrait%20name.png",
         )
 
+    def test_cover_filename_maps_standard_and_dx_ids(self):
+        self.assertEqual(AquaDXAPI.cover_filename(1924), "001924.png")
+        self.assertEqual(AquaDXAPI.cover_filename(11924), "001924.png")
+        self.assertEqual(AquaDXAPI.cover_filename("11924"), "001924.png")
+        self.assertEqual(AquaDXAPI.cover_filename(20000), "010000.png")
+
+    def test_cover_filename_rejects_negative_ids(self):
+        with self.assertRaises(ValueError):
+            AquaDXAPI.cover_filename(-1)
+
 
 if __name__ == "__main__":
     unittest.main()

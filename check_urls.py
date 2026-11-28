@@ -1,19 +1,43 @@
-import requests
+import asyncio
 
-base_url = "https://mimixd.app/images/render/pic/"
-extensions = [".png"]
+import aiohttp
 
-print("Checking Numeric URLs...", flush=True)
-for i in range(30):
-    for ext in extensions:
-        # Check plain number and padded
-        filenames = [f"{i}{ext}", f"{i:02d}{ext}", f"rank_{i}{ext}", f"rank_{i:02d}{ext}", f"icon_rank_{i:02d}{ext}"]
-        for filename in filenames:
-            url = base_url + filename
-            try:
-                r = requests.head(url, timeout=0.5)
-                if r.status_code == 200:
-                    print(f"FOUND: {url}", flush=True)
-            except:
-                pass
-print("Done.", flush=True)
+
+BASE_URL = "https://mimixd.app/images/render/pic/"
+
+
+async def check_url(session, semaphore, filename):
+    async with semaphore:
+        try:
+            async with session.head(f"{BASE_URL}{filename}") as response:
+                if response.status == 200:
+                    print(f"FOUND: {BASE_URL}{filename}", flush=True)
+        except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+            print(f"Failed to check {filename}: {exc}", flush=True)
+
+
+async def main():
+    print("Checking numeric URLs...", flush=True)
+    timeout = aiohttp.ClientTimeout(total=3)
+    semaphore = asyncio.Semaphore(10)
+    filenames = (
+        filename
+        for number in range(30)
+        for filename in (
+            f"{number}.png",
+            f"{number:02d}.png",
+            f"rank_{number}.png",
+            f"rank_{number:02d}.png",
+            f"icon_rank_{number:02d}.png",
+        )
+    )
+
+    async with aiohttp.ClientSession(timeout=timeout) as session:
+        await asyncio.gather(
+            *(check_url(session, semaphore, filename) for filename in filenames)
+        )
+    print("Done.", flush=True)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

@@ -1,10 +1,13 @@
 import io
-import aiohttp
 import logging
 from PIL import Image, ImageDraw, ImageFont
 import os
 from datetime import datetime
-from scoring import get_multiplier, calculate_dx_rating
+from scoring import (
+    calculate_dx_rating,
+    get_multiplier,
+    normalize_score_source,
+)
 
 # --- Configuration ---
 # Paths
@@ -60,15 +63,59 @@ NEW_ROWS = 5
 NEW_GAP_X = 20
 NEW_GAP_Y = 20
 
-async def get_image_from_url(url):
+MAX_IMAGE_DIMENSION = 4096
+
+
+def _validate_image(image):
+    if image.width > MAX_IMAGE_DIMENSION or image.height > MAX_IMAGE_DIMENSION:
+        raise ValueError("Image dimensions exceed the supported limit")
+
+
+def _verify_cover(path):
     try:
-        async with aiohttp.ClientSession() as session:
-            async with session.get(url) as resp:
-                if resp.status == 200:
-                    data = await resp.read()
-                    return Image.open(io.BytesIO(data)).convert("RGBA")
-    except:
-        pass
+        with Image.open(path) as image:
+            _validate_image(image)
+            if image.format != "PNG":
+                return False
+            image.verify()
+        return True
+    except (Image.DecompressionBombError, OSError, ValueError):
+        return False
+
+
+async def get_image_from_url(url, api):
+    data = await api.get_bytes(url)
+    if not data:
+        return None
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            _validate_image(image)
+            image.load()
+            return image.convert("RGBA")
+    except (Image.DecompressionBombError, OSError, ValueError) as exc:
+        logging.warning("Could not decode image from %s: %s", url, exc)
+        return None
+
+
+async def get_cover_path(music_id, api):
+    path = await api.get_cover_path(music_id)
+    if path and _verify_cover(path):
+        return path
+    if path and os.path.exists(path):
+        try:
+            os.unlink(path)
+        except OSError as exc:
+            logging.warning("Could not remove invalid cached cover %s: %s", path, exc)
+            return None
+
+    path = await api.get_cover_path(music_id)
+    if path and _verify_cover(path):
+        return path
+    if path and os.path.exists(path):
+        try:
+            os.unlink(path)
+        except OSError as exc:
+            logging.warning("Could not remove invalid cached cover %s: %s", path, exc)
     return None
 
 def get_rating_plate(rating):
@@ -126,7 +173,7 @@ async def draw_score_card(base_img, score_data, x, y, api, score_details=None):
         data_font = ImageFont.truetype(FONT_PATH, 25)
         rating_font = ImageFont.truetype(FONT_PATH, 32)
         small_font = ImageFont.truetype(FONT_PATH, 22)
-    except:
+    except OSError:
         title_font = ImageFont.load_default()
         data_font = ImageFont.load_default()
         rating_font = ImageFont.load_default()
@@ -176,11 +223,10 @@ async def draw_score_card(base_img, score_data, x, y, api, score_details=None):
 
     # --- Body Content ---
     # Cover Art (Left)
-    cover_url = api.cover_url(music_id)
-
-    cover_img = await get_image_from_url(cover_url)
-    if cover_img:
-        cover_img = cover_img.resize((130, 130))
+    cover_path = await get_cover_path(music_id, api)
+    if cover_path:
+        with Image.open(cover_path) as cover_img:
+            cover_img = cover_img.convert("RGBA").resize((130, 130))
         base_img.paste(cover_img, (x + 10, y + 61), cover_img)
     else:
         # Placeholder rectangle
@@ -215,8 +261,6 @@ async def draw_score_card(base_img, score_data, x, y, api, score_details=None):
         if detail:
             icon_name = None
             combo_status = detail.get('comboStatus', 0)
-            sync_status = detail.get('syncStatus', 0)
-            
             if combo_status == 4:
                 icon_name = "music_icon_app.png"
             elif combo_status == 3:
@@ -283,7 +327,7 @@ async def generate_top_image(username, summary, best35, best15, api, user_rating
     else:
         pfp_url = api.default_profile_picture_url()
 
-    pfp_img = await get_image_from_url(pfp_url)
+    pfp_img = await get_image_from_url(pfp_url, api)
     if pfp_img:
         pfp_img = pfp_img.resize(PFP_SIZE)
         base_img.paste(pfp_img, PFP_POS)
@@ -292,7 +336,7 @@ async def generate_top_image(username, summary, best35, best15, api, user_rating
     try:
         name_font = ImageFont.truetype(FONT_PATH, 80)
         date_font = ImageFont.truetype(FONT_PATH, 52)
-    except:
+    except OSError:
         name_font = ImageFont.load_default()
         date_font = ImageFont.load_default()
     
@@ -307,16 +351,11 @@ async def generate_top_image(username, summary, best35, best15, api, user_rating
     if os.path.exists(plate_path):
         plate_img = Image.open(plate_path).convert("RGBA")
         
-        # Scale factor for rating plate
-        plate_scale = 1.0
-        new_size = (int(plate_img.width * plate_scale), int(plate_img.height * plate_scale))
-        plate_img = plate_img.resize(new_size, Image.Resampling.LANCZOS)
-        
         base_img.paste(plate_img, RATING_POS, plate_img)
         
         try:
             rating_val_font = ImageFont.truetype(FONT_PATH, 55)
-        except:
+        except OSError:
             rating_val_font = ImageFont.load_default()
             
         # Draw rating with custom spacing
@@ -335,21 +374,6 @@ async def generate_top_image(username, summary, best35, best15, api, user_rating
     # --- Draw Scores ---
     
     # Helper to normalize the API payload into score entries.
-    def normalize_score_source(score_source):
-        if not score_source:
-            return []
-
-        if isinstance(score_source, dict):
-            score_source = score_source.get('musicList', [])
-
-        if isinstance(score_source, str):
-            return [item.strip() for item in score_source.split(',') if item.strip()]
-
-        if isinstance(score_source, list):
-            return score_source
-
-        return []
-
     # Helper to parse and sort scores
     def parse_scores(score_list):
         parsed = []
@@ -363,38 +387,44 @@ async def generate_top_image(username, summary, best35, best15, api, user_rating
             rating_val = None
             internal_lv = None
 
-            if isinstance(item, dict):
-                music_id = item.get('musicId', item.get('music_id'))
-                level_index = item.get('level', item.get('levelIndex', item.get('level_index')))
+            try:
+                if isinstance(item, dict):
+                    music_id = item.get('musicId', item.get('music_id'))
+                    level_index = item.get('level', item.get('levelIndex', item.get('level_index')))
 
-                achievement_raw = item.get('achievement', item.get('achievementRate', item.get('score')))
-                if achievement_raw is not None:
-                    achievement = float(achievement_raw)
-                    if achievement > 1000:
-                        achievement /= 10000.0
+                    achievement_raw = item.get('achievement', item.get('achievementRate', item.get('score')))
+                    if achievement_raw is not None:
+                        achievement = float(achievement_raw)
+                        if achievement > 1000:
+                            achievement /= 10000.0
 
-                rating_val = item.get('rating_val', item.get('rating'))
+                    rating_val = item.get('rating_val', item.get('rating'))
 
-                internal_lv_raw = item.get('internal_lv', item.get('internalLevel', item.get('ds', item.get('constant'))))
-                if internal_lv_raw is not None:
-                    try:
+                    internal_lv_raw = item.get('internal_lv', item.get('internalLevel', item.get('ds', item.get('constant'))))
+                    if internal_lv_raw is not None:
                         internal_lv = float(internal_lv_raw)
-                    except (TypeError, ValueError):
-                        internal_lv = None
-            elif isinstance(item, (list, tuple)):
-                if len(item) < 4:
-                    continue
-                music_id = int(item[0])
-                level_index = int(item[1])
-                achievement = int(item[3]) / 10000.0
-            else:
-                parts = str(item).split(':')
-                if len(parts) < 4:
-                    continue
+                elif isinstance(item, (list, tuple)):
+                    if len(item) < 4:
+                        continue
+                    music_id = int(item[0])
+                    level_index = int(item[1])
+                    achievement = int(item[3]) / 10000.0
+                else:
+                    parts = str(item).split(':')
+                    if len(parts) < 4:
+                        continue
 
-                music_id = int(parts[0])
-                level_index = int(parts[1])
-                achievement = int(parts[3]) / 10000.0
+                    music_id = int(parts[0])
+                    level_index = int(parts[1])
+                    achievement = int(parts[3]) / 10000.0
+
+                if music_id is not None:
+                    music_id = int(music_id)
+                if level_index is not None:
+                    level_index = int(level_index)
+            except (TypeError, ValueError, OverflowError) as exc:
+                logging.warning("Skipping malformed score entry %r: %s", item, exc)
+                continue
 
             if music_id is None or level_index is None or achievement is None:
                 continue
@@ -405,10 +435,10 @@ async def generate_top_image(username, summary, best35, best15, api, user_rating
                 internal_lv = 0.0
                 if song_info and 'notes' in song_info:
                     notes = song_info['notes']
-                    if level_index < len(notes):
+                    if 0 <= level_index < len(notes):
                         try:
                             internal_lv = float(notes[level_index].get('lv', 0))
-                        except:
+                        except (TypeError, ValueError):
                             internal_lv = 0.0
 
             if rating_val is None:
@@ -449,8 +479,8 @@ async def generate_top_image(username, summary, best35, best15, api, user_rating
     if not normalized_best15:
         logging.warning("No best15 data was returned for %s; new-chart total will be 0.", username)
 
-    parsed_best35 = parse_scores(normalized_best35)
-    parsed_best15 = parse_scores(normalized_best15)
+    parsed_best35 = parse_scores(normalized_best35)[:35]
+    parsed_best15 = parse_scores(normalized_best15)[:15]
 
     # Helper to draw list
     async def draw_list(score_list, start_x, start_y, cols, rows, gap_x, gap_y):

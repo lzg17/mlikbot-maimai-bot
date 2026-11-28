@@ -1,3 +1,62 @@
+def normalize_score_source(score_source):
+    if not score_source:
+        return []
+
+    if isinstance(score_source, dict):
+        for key in ("musicList", "best35", "best15"):
+            nested = score_source.get(key)
+            if nested:
+                return normalize_score_source(nested)
+        return []
+
+    if isinstance(score_source, str):
+        return [item.strip() for item in score_source.split(",") if item.strip()]
+
+    if isinstance(score_source, (list, tuple)):
+        return list(score_source)
+
+    return []
+
+
+def score_achievement(item):
+    """Return one score's accuracy as a percentage, or None if unavailable."""
+    scale_by_10000 = False
+    if isinstance(item, dict):
+        value = item.get("achievement", item.get("achievementRate", item.get("score")))
+    elif isinstance(item, (list, tuple)):
+        if len(item) < 4:
+            return None
+        value = item[3]
+        scale_by_10000 = True
+    elif isinstance(item, str):
+        parts = item.split(":")
+        if len(parts) < 4:
+            return None
+        value = parts[3]
+        scale_by_10000 = True
+    else:
+        return None
+
+    try:
+        accuracy = float(value)
+    except (TypeError, ValueError):
+        return None
+
+    if scale_by_10000 or accuracy > 1000:
+        accuracy /= 10000.0
+    return accuracy
+
+
+def calculate_average_accuracy(*score_sources):
+    accuracies = [
+        accuracy
+        for source in score_sources
+        for item in normalize_score_source(source)
+        if (accuracy := score_achievement(item)) is not None
+    ]
+    return sum(accuracies) / len(accuracies) if accuracies else 0.0
+
+
 MAI2_MULTIPLIERS = [
     (100.5, 22.4, 'SSS+'),
     (100.0, 21.6, 'SSS'),

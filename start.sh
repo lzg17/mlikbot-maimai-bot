@@ -1,4 +1,5 @@
 #!/bin/bash
+set -euo pipefail
 
 # Ensure we are in the script's directory
 cd "$(dirname "$0")"
