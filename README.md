@@ -9,6 +9,8 @@ into a credit, and renders the rating breakdown as a shareable best-50 image.
 
 ## Demo screenshot
 
+https://github.com/user-attachments/assets/d65a4016-8c4b-43ad-b17e-759b20049b98
+
 [Watch the narrated demo on YouTube](https://youtu.be/fUP9GqkEPS4)
 
 ![Discord screenshot showing three recent-credit score cards from /rs and a best-50 score grid from /top](assets/demo.png)
