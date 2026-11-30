@@ -9,13 +9,7 @@ into a credit, and renders the rating breakdown as a shareable best-50 image.
 
 ## Demo screenshot
 
-<p align="center">
-  <a href="https://youtu.be/fUP9GqkEPS4">
-    <img src="https://i.ytimg.com/vi/fUP9GqkEPS4/hqdefault.jpg" alt="Watch the narrated mlikbot demo on YouTube" width="480">
-    <br>
-    ▶ Play the narrated demo on YouTube
-  </a>
-</p>
+[Watch the narrated demo on YouTube](https://youtu.be/fUP9GqkEPS4)
 
 ![Discord screenshot showing three recent-credit score cards from /rs and a best-50 score grid from /top](assets/demo.png)
 
