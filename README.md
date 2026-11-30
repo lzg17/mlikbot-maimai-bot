@@ -1,20 +1,31 @@
-# mlikbot maimai bot
+# mlikbot — maimai DX Scores in Discord
 
 maimai DX players can look up and share their scores directly in Discord
 without leaving the conversation to open their server's web portal. The bot
 reads profiles and scores from an AquaDX-compatible API, groups recent plays
 into a credit, and renders the rating breakdown as a shareable best-50 image.
 
-The bot reuses a bounded HTTP session and caches validated cover images locally.
-It uploads available recent-play cover art and profile thumbnails as Discord
-attachments, so the embeds still display their thumbnails if Discord cannot
-reach the original image host.
+[Demo screenshot](#demo-screenshot) · [How it works](#how-it-works) · [Setup](#setup) · [Commands](#commands) · [Tests](#tests)
 
-## Demo
+## Demo screenshot
 
 ![Discord screenshot showing three recent-credit score cards from /rs and a best-50 score grid from /top](assets/demo.png)
 
 */rs shows the latest credit and /top renders the best-50 score grid with its rating breakdown.*
+
+## How it works
+
+The Python bot uses discord.py to handle commands, aiohttp to fetch player data,
+and Pillow to draw the best-50 image. It turns the provider’s score data into a
+single image with individual plays and a rating breakdown that players can
+share in Discord.
+
+## Thumbnail reliability
+
+The bot reuses a bounded HTTP session and caches validated cover images locally.
+It uploads available recent-play cover art and profile thumbnails as Discord
+attachments, so the embeds still display their thumbnails if Discord cannot
+reach the original image host.
 
 ## Supported servers
 
