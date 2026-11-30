@@ -121,7 +121,7 @@ async def link_account(ctx, username: str):
 @app_commands.allowed_installs(guilds=True, users=True)
 @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
 async def recent_score(ctx, username: str = None):
-    """Fetches the most recent credit (last 3 songs) for a user."""
+    """Shows scores from the latest credit"""
     if username is None:
         username = get_linked_username(ctx.author.id)
         if not username:
@@ -253,14 +253,14 @@ async def recent_score(ctx, username: str = None):
 @app_commands.allowed_installs(guilds=True, users=True)
 @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
 async def rs(ctx, username: str = None):
-    """Alias for recent"""
+    """Shows scores from the latest credit"""
     await recent_score.callback(ctx, username)
 
 @bot.hybrid_command(name='top')
 @app_commands.allowed_installs(guilds=True, users=True)
 @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
 async def top_plays(ctx, username: str = None):
-    """Fetches top plays (rating) for a user."""
+    """Generates a best-50 score image"""
     if username is None:
         username = get_linked_username(ctx.author.id)
         if not username:

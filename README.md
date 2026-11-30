@@ -1,7 +1,20 @@
 # mlikbot maimai bot
 
-A Discord bot for viewing maimai DX profiles, recent plays, and best scores from
-an AquaDX-compatible server.
+maimai DX players can look up and share their scores directly in Discord
+without leaving the conversation to open their server's web portal. The bot
+reads profiles and scores from an AquaDX-compatible API, groups recent plays
+into a credit, and renders the rating breakdown as a shareable best-50 image.
+
+The bot reuses a bounded HTTP session and caches validated cover images locally.
+It uploads available recent-play cover art and profile thumbnails as Discord
+attachments, so the embeds still display their thumbnails if Discord cannot
+reach the original image host.
+
+## Demo
+
+![Discord screenshot showing three recent-credit score cards from /rs and a best-50 score grid from /top](assets/demo.png)
+
+*/rs shows the latest credit and /top renders the best-50 score grid with its rating breakdown.*
 
 ## Supported servers
 
@@ -15,10 +28,20 @@ can serve them from different paths or hosts.
 
 ## Setup
 
-1. Create a Discord bot and enable the Message Content intent if you want to
-   use prefix commands in addition to slash commands.
-2. Copy `.env.example` to `.env`.
-3. Set `DISCORD_TOKEN`.
+Use Python 3.11, the version verified with the offline test suite.
+
+1. Create an application in the [Discord Developer Portal](https://discord.com/developers/applications).
+   On the **Bot** page, copy the bot token and enable **Message Content Intent**
+   under **Privileged Gateway Intents**. The current bot requests this intent
+   at startup to support message-based commands.
+2. On the **Installation** page, enable **Guild Install** and select the
+   **Discord Provided Link**. Under **Default Install Settings**, add the
+   `bot` and `applications.commands` scopes for **Guild Install**. Grant the
+   bot **View Channels**, **Send Messages**, **Embed Links**, and **Attach Files**.
+   Open the install link and add the bot to a server you can manage.
+   For personal slash-command installation, also enable **User Install** and
+   add its `applications.commands` scope. See [Discord's installation guide](https://docs.discord.com/developers/quick-start/getting-started).
+3. Copy `.env.example` to `.env` and set `DISCORD_TOKEN` to the bot token.
 4. Select your server:
 
    ```dotenv
@@ -38,9 +61,7 @@ can serve them from different paths or hosts.
    python main.py
    ```
 
-   The bot reuses a bounded HTTP session and caches validated cover images locally.
-   Available recent-play and profile thumbnails are uploaded as message attachments,
-   avoiding dependence on Discord fetching the image host after the response is sent.
+   The bot syncs its slash commands when it connects to Discord.
 
 ## URL overrides
 
@@ -64,6 +85,16 @@ cannot accidentally route Munet commands back to AquaDX.
 - `/rs [username]` is an alias for `/recent`.
 - `/top [username]` generates the best-50 image.
 - `/profile [username]` displays the profile summary.
+
+The same commands are available with the `%` message prefix, for example
+`%recent` and `%link <username>`.
+
+## First use
+
+1. Run `/link <username>` with your server username in Discord's `username` field.
+2. Run `/recent` for your latest credit or `/top` for your best-50 image.
+3. For a direct lookup, run `/recent username:example_player`, replacing
+   `example_player` with the server username you want to look up.
 
 ## Tests
 
