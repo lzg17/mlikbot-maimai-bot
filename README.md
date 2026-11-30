@@ -9,6 +9,8 @@ into a credit, and renders the rating breakdown as a shareable best-50 image.
 
 ## Demo screenshot
 
+[Watch the narrated mlikbot demo](https://youtu.be/fUP9GqkEPS4)
+
 ![Discord screenshot showing three recent-credit score cards from /rs and a best-50 score grid from /top](assets/demo.png)
 
 */rs shows the latest credit and /top renders the best-50 score grid with its rating breakdown.*
